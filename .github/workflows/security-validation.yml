@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - security/settings-yaml-8.3.2
+      - fix/windows-inherited-access-policy
   workflow_dispatch:
 
 permissions:
@@ -22,7 +23,7 @@ jobs:
         with:
           sdk: stable
       - run: dart pub get
-      - run: dart test --reporter expanded
+      - run: dart -DSETTINGS_YAML_TEST_POLICY_DIAGNOSTICS=true test --reporter expanded
       - run: dart analyze lib test
 
   minimum-sdk:
