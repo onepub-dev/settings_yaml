@@ -97,6 +97,40 @@ void main() {
       }
     });
 
+    test(
+        'same-directory MoveFileExW preserves exact legacy ACL and parent semantics',
+        () {
+      for (final broadParent in [false, true]) {
+        native.setDacl(temporary.path,
+            'D:P(A;OICI;FA;;;OW)${broadParent ? '(A;OICI;FR;;;WD)' : ''}');
+        final staging = p.join(temporary.path, 'move-stage');
+        final unsaved = p.join(temporary.path, 'move-unsaved');
+        final backup = p.join(temporary.path, 'move-backup');
+        for (final fixture in [path, staging, unsaved]) {
+          File(fixture).writeAsStringSync(fixture == staging ? 'new' : 'old');
+          native.setLegacyDacl(fixture, 'D:(A;;FA;;;OW)', protected: false);
+        }
+        final before = native.read(path);
+        _expectPreserved(before, native.read(staging), allowAi: false);
+        native.rawMove(path, staging, backup);
+        _expectPreserved(before, native.read(path), allowAi: false);
+        _expectPreserved(before, native.read(backup), allowAi: false);
+        expect(File(path).readAsStringSync(), 'new');
+        expect(File(backup).readAsStringSync(), 'old');
+        // Keep identical semantics when automatic inheritance is later applied.
+        for (final grant in [true, false]) {
+          native.setDacl(temporary.path,
+              'D:P(A;OICI;FA;;;OW)${grant ? '(A;OICI;FR;;;WD)' : ''}');
+          _expectPreserved(native.read(unsaved), native.read(path),
+              allowAi: false);
+          expect(native.sddl(path).contains(';;;WD)'), grant);
+        }
+        File(backup).deleteSync();
+        File(unsaved).deleteSync();
+        File(path).deleteSync();
+      }
+    });
+
     test('missing parent reports the native path error', () {
       final missing = p.join(temporary.path, 'missing', 'settings.yaml');
       expect(
@@ -563,6 +597,24 @@ final class _SecurityFixture {
                 0,
                 nullptr,
                 nullptr),
+            isNot(0));
+      });
+
+  void rawMove(String target, String staging, String backup) => using((arena) {
+        final createHardLink = kernel.lookupFunction<
+            Int32 Function(Pointer<Utf16>, Pointer<Utf16>, Pointer<Void>),
+            int Function(Pointer<Utf16>, Pointer<Utf16>,
+                Pointer<Void>)>('CreateHardLinkW');
+        final move = kernel.lookupFunction<
+            Int32 Function(Pointer<Utf16>, Pointer<Utf16>, Uint32),
+            int Function(Pointer<Utf16>, Pointer<Utf16>, int)>('MoveFileExW');
+        expect(
+            createHardLink(backup.toNativeUtf16(allocator: arena),
+                target.toNativeUtf16(allocator: arena), nullptr),
+            isNot(0));
+        expect(
+            move(staging.toNativeUtf16(allocator: arena),
+                target.toNativeUtf16(allocator: arena), 0x1 | 0x8),
             isNot(0));
       });
 
