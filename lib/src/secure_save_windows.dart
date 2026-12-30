@@ -596,20 +596,6 @@ final class _Windows {
   void verifyAccessPolicy(
       WindowsAccessPolicy original, WindowsAccessPolicy actual, String path) {
     if (!original.preservedBy(actual)) {
-      if (Platform.environment['SETTINGS_YAML_TEST_POLICY_DIAGNOSTICS'] ==
-          '1') {
-        String summary(WindowsAccessPolicy policy) =>
-            'control=' +
-            policy.control.toRadixString(16) +
-            ' ACE headers=' +
-            (policy.dacl?.map((e) => e.take(8).toList()).toList().toString() ??
-                'null');
-        // ignore: avoid_print
-        print('Synthetic policy mismatch: ' +
-            summary(original) +
-            ' -> ' +
-            summary(actual));
-      }
       throw SettingsYamlException('Windows did not preserve the existing '
           'access policy: $path');
     }

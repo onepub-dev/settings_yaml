@@ -41,9 +41,34 @@ void main() {
       final before = native.read(path);
       for (final content in ['new', 'updated']) {
         secureSaveWindows(path, content);
-        _expectPreserved(before, native.read(path));
+        _expectLegacyAllowNormalization(before, native.read(path));
         expect(File(path).readAsStringSync(), content);
       }
+    });
+
+    test('equivalent inherited copies preserve grants through parent changes',
+        () {
+      native.setDacl(temporary.path, 'D:P(A;OICI;FA;;;OW)');
+      final unsaved = p.join(temporary.path, 'unsaved');
+      for (final file in [path, unsaved]) {
+        File(file).writeAsStringSync('old');
+        native.setLegacyDacl(file, 'D:(A;;FA;;;OW)', protected: false);
+      }
+      final before = native.read(path);
+      expect(before.control & 0x400, 0);
+      expect(_hasInherited(before), isFalse);
+      secureSaveWindows(path, 'new');
+      _expectLegacyAllowNormalization(before, native.read(path));
+      // Existing explicit rights must remain; both saved and unsaved files
+      // should gain and lose the same temporary Everyone reader.
+      for (final grant in [true, false]) {
+        native.setDacl(temporary.path,
+            'D:P(A;OICI;FA;;;OW)${grant ? '(A;OICI;FR;;;WD)' : ''}');
+        _expectPreserved(native.read(unsaved), native.read(path));
+        expect(native.sddl(path).contains(';;;WD)'), grant);
+      }
+      expect(File(path).readAsStringSync(), 'new');
+      expect(File(unsaved).readAsStringSync(), 'old');
     });
 
     test('missing parent reports the native path error', () {
@@ -338,6 +363,33 @@ void main() {
 
 bool _hasInherited(WindowsAccessPolicy policy) =>
     policy.dacl!.any((ace) => ace[1] & 0x10 != 0);
+
+// Independently assert that only identical inherited grants were appended,
+// with explicit policy and protection retained. No production comparator.
+void _expectLegacyAllowNormalization(
+    WindowsAccessPolicy before, WindowsAccessPolicy after) {
+  if (before.dacl!.length == after.dacl!.length) {
+    _expectPreserved(before, after);
+    return;
+  }
+  expect(before.control & 0x1400, 0);
+  expect(after.control & 0x1400, 0x400);
+  expect(after.owner, before.owner);
+  expect(after.group, before.group);
+  expect(after.sacl, before.sacl);
+  expect(after.control & 0x110c, before.control & 0x110c);
+  final source = before.dacl!;
+  final actual = after.dacl!;
+  expect(actual.length, source.length * 2);
+  expect(actual.take(source.length), source);
+  for (var i = 0; i < source.length; i++) {
+    expect(source[i].take(2), [0, 0]);
+    final copy = List<int>.of(actual[i + source.length]);
+    expect(copy[1], 0x10);
+    copy[1] = 0;
+    expect(copy, source[i]);
+  }
+}
 
 // An independent assertion oracle, not a call back into preservedBy().
 void _expectPreserved(WindowsAccessPolicy before, WindowsAccessPolicy after,

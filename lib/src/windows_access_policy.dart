@@ -38,14 +38,57 @@ final class WindowsAccessPolicy {
         control & saclControl == other.control & saclControl;
   }
 
-  /// Accept only equal DACL AI or its observed false-to-true normalization.
+  /// Accept only exact policy or the narrowly verified false-to-true AI normalization.
   /// AI is not protection: unprotected files remain subject to parent changes.
   bool preservedBy(WindowsAccessPolicy other) =>
       sameIdentities(other) &&
-      _sameAcl(dacl, other.dacl) &&
+      (_sameAcl(dacl, other.dacl) || _duplicateInheritedAllows(other)) &&
       sameAccessSacl(other) &&
       control & daclControl == other.control & daclControl &&
       (control & 0x400 == 0 || other.control & 0x400 != 0);
+
+  /// NTFS can initially create an unprotected legacy file with explicit-only
+  /// allow ACEs which already equal its parent's grants. Applying the modern
+  /// DACL API adds a second, inherited copy of those same grants and sets AI.
+  /// Preserve every original ACE in its original order. The extra suffix must
+  /// consist of an exact ordered copy of the complete original allow list,
+  /// differing only in INHERITED_ACE. No new identity, access mask, deny ACE,
+  /// protection change or arbitrary inheritance flag is accepted.
+  bool _duplicateInheritedAllows(WindowsAccessPolicy other) {
+    const autoInherited = 0x400;
+    const protected = 0x1000;
+    final before = dacl;
+    final after = other.dacl;
+    if (control & (autoInherited | protected) != 0 ||
+        other.control & autoInherited == 0 ||
+        before == null ||
+        before.isEmpty ||
+        after == null ||
+        after.length != 2 * before.length) {
+      return false;
+    }
+    for (var index = 0; index < before.length; index++) {
+      final source = before[index];
+      final copy = after[index + before.length];
+      // ACCESS_ALLOWED_ACE, ordinary file flags. Native ACE bytes include
+      // the full access mask and SID. Disallow undersized/malformed ACEs.
+      if (source.length < 16 ||
+          source[0] != 0 ||
+          source[1] != 0 ||
+          source[2] + (source[3] << 8) != source.length ||
+          !_sameBytes(after[index], source) ||
+          copy.length != source.length ||
+          copy[1] != 0x10) {
+        return false;
+      }
+      for (var offset = 0; offset < source.length; offset++) {
+        if (offset != 1 && copy[offset] != source[offset]) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
 }
 
 bool _sameAcl(List<List<int>>? left, List<List<int>>? right) {

@@ -24,8 +24,6 @@ jobs:
           sdk: stable
       - run: dart pub get
       - run: dart test --reporter expanded
-        env:
-          SETTINGS_YAML_TEST_POLICY_DIAGNOSTICS: '1'
       - run: dart analyze lib test
 
   minimum-sdk:
