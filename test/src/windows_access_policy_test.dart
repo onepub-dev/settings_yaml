@@ -78,6 +78,92 @@ void main() {
         isFalse);
   });
 
+  test('legacy explicit allow copies normalize only to identical grants', () {
+    // ACCESS_ALLOWED_ACE, file flags, 20 bytes, mask and synthetic SID.
+    final first = [
+      0,
+      0,
+      20,
+      0,
+      1,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      5,
+      18,
+      0,
+      0,
+      0
+    ];
+    final second = [
+      0,
+      0,
+      20,
+      0,
+      2,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      5,
+      19,
+      0,
+      0,
+      0
+    ];
+    List<int> inherited(List<int> ace) => [...ace]..[1] = 0x10;
+    final orig = policy(dacl: [first, second]);
+    final dacl = [first, second, inherited(first), inherited(second)];
+    final normalized = policy(dacl: dacl, control: 0x404);
+    expect(orig.preservedBy(normalized), isTrue);
+    expect(normalized.preservedBy(orig), isFalse);
+    for (final changed in [
+      policy(dacl: dacl, control: 4),
+      policy(dacl: dacl, control: 0x1404),
+      policy(dacl: dacl, owner: [99], control: 0x404),
+      policy(dacl: dacl, group: [99], control: 0x404),
+      policy(dacl: [...dacl, inherited(second)], control: 0x404),
+      policy(dacl: [first, second, inherited(first)], control: 0x404),
+      policy(
+          dacl: [first, second, inherited(second), inherited(first)],
+          control: 0x404),
+      policy(
+          dacl: [second, first, inherited(first), inherited(second)],
+          control: 0x404),
+      policy(
+          dacl: [first, second, inherited(first), inherited(second)..[4] = 3],
+          control: 0x404),
+      policy(
+          dacl: [first, second, inherited(first), inherited(second)..[16] = 20],
+          control: 0x404),
+      policy(dacl: [
+        first,
+        second,
+        inherited(first),
+        inherited(second)..[1] = 0x11
+      ], control: 0x404),
+    ]) {
+      expect(orig.preservedBy(changed), isFalse);
+    }
+    final deny = [...first]..[0] = 1;
+    expect(
+        policy(dacl: [deny])
+            .preservedBy(policy(dacl: [deny, inherited(deny)], control: 0x404)),
+        isFalse);
+  });
   test('null access SACL ignores descriptor-wide SACL controls', () {
     for (final bits in [0, 0x10, 0x20, 0x200, 0x800, 0x2000, 0x2a30]) {
       final original = policy(control: 4 | bits);
