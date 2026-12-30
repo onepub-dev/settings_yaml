@@ -71,6 +71,32 @@ void main() {
       expect(File(unsaved).readAsStringSync(), 'old');
     });
 
+    test('raw ReplaceFileW experiment on legacy explicit-only DACL', () {
+      for (final broadParent in [false, true]) {
+        native.setDacl(temporary.path,
+            'D:P(A;OICI;FA;;;OW)${broadParent ? '(A;OICI;FR;;;WD)' : ''}');
+        final staging = p.join(temporary.path, 'raw-stage');
+        final backup = p.join(temporary.path, 'raw-backup');
+        for (final fixture in [path, staging]) {
+          File(fixture).writeAsStringSync('synthetic');
+          native.setLegacyDacl(fixture, 'D:(A;;FA;;;OW)', protected: false);
+        }
+        final before = native.read(path);
+        _expectPreserved(before, native.read(staging), allowAi: false);
+        native.rawReplace(path, staging, backup);
+        final after = native.read(path);
+        // Synthetic descriptor metadata only, no identifiers or file content.
+        // ignore: avoid_print
+        print(
+            'RawReplace broad=$broadParent before=${before.control.toRadixString(16)} '
+            'after=${after.control.toRadixString(16)} '
+            'beforeACE=${before.dacl!.length} afterACE=${after.dacl!.length} '
+            'reader=${native.sddl(path).contains(';;;WD)')}');
+        File(backup).deleteSync();
+        File(path).deleteSync();
+      }
+    });
+
     test('missing parent reports the native path error', () {
       final missing = p.join(temporary.path, 'missing', 'settings.yaml');
       expect(
@@ -521,6 +547,24 @@ final class _SecurityFixture {
           protected: kind == 'protected');
     }
   }
+
+  void rawReplace(String target, String staging, String backup) =>
+      using((arena) {
+        final replace = kernel.lookupFunction<
+            Int32 Function(Pointer<Utf16>, Pointer<Utf16>, Pointer<Utf16>,
+                Uint32, Pointer<Void>, Pointer<Void>),
+            int Function(Pointer<Utf16>, Pointer<Utf16>, Pointer<Utf16>, int,
+                Pointer<Void>, Pointer<Void>)>('ReplaceFileW');
+        expect(
+            replace(
+                target.toNativeUtf16(allocator: arena),
+                staging.toNativeUtf16(allocator: arena),
+                backup.toNativeUtf16(allocator: arena),
+                0,
+                nullptr,
+                nullptr),
+            isNot(0));
+      });
 
   bool canOpen(String path, int access) => using((arena) {
         final handle = open(path.toNativeUtf16(allocator: arena), access, 0,
