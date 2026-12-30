@@ -118,7 +118,7 @@ void main() {
         expect(File(path).readAsStringSync(), 'new');
         expect(File(backup).readAsStringSync(), 'old');
         // Keep identical semantics when automatic inheritance is later applied.
-        for (final grant in [true, false]) {
+        for (final grant in [!broadParent, broadParent, !broadParent]) {
           native.setDacl(temporary.path,
               'D:P(A;OICI;FA;;;OW)${grant ? '(A;OICI;FR;;;WD)' : ''}');
           _expectPreserved(native.read(unsaved), native.read(path),
